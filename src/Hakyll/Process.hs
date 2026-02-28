@@ -70,25 +70,26 @@ execName = ExecutableName
 --   If an error occurs this raises an exception.
 --   May be useful if you already have build scripts for artifacts in your repository.
 execCompiler     :: ExecutableName                   -> CompilerOut -> Compiler (Item B.ByteString)
-execCompiler name out          = execCompilerWith name [] out
+execCompiler name out          = execCompilerWith name [] Nothing out
 
 -- | Calls the external compiler with the provided arguments. Returns the output contents as a 'B.ByteString'.
 --   If an error occurs this raises an exception.
-execCompilerWith :: ExecutableName -> ExecutableArgs -> CompilerOut -> Compiler (Item B.ByteString)
-execCompilerWith name exArgs out = do
+execCompilerWith :: ExecutableName -> ExecutableArgs -> Maybe B.ByteString -> CompilerOut -> Compiler (Item B.ByteString)
+execCompilerWith name exArgs stdin out = do
   input   <- getResourceFilePath
   let args = fmap (hargToArg input) exArgs
   let outputReader = cOutToFileContents input out
-  unsafeExecCompiler name args outputReader
+  unsafeExecCompiler name args stdin outputReader
 
 -- | Primarily for internal use, occasionally useful when already building a compiler imperatively.
 -- Allows the caller to opt out of the declarative components of 'execCompiler' and 'execCompilerWith'.
 unsafeExecCompiler ::
        ExecutableName                    -- ^ Name or filepath of the executable
     -> [String]                          -- ^ Arguments to pass to the executable
+    -> Maybe B.ByteString                -- ^ Content to pipe to the executable's stdin
     -> (B.ByteString -> IO B.ByteString) -- ^ Action to read the output of the compiler. Input is the stdout of the process.
     -> Compiler (Item B.ByteString)
-unsafeExecCompiler (ExecutableName exName) args outputReader =
+unsafeExecCompiler (ExecutableName exName) args stdin outputReader =
   do
     results <- unsafeCompiler $ procResults
     -- just using this to get at the item
@@ -96,7 +97,9 @@ unsafeExecCompiler (ExecutableName exName) args outputReader =
     pure $ itemSetBody results oldBody
   where
   procResults = withProcessWait procConf waitOutput
-  procConf = setStdout byteStringOutput . proc exName $ args
+  procConf = setStdin (stdinStream stdin) . setStdout byteStringOutput . proc exName $ args
+  stdinStream (Just s) = byteStringInput s
+  stdinStream Nothing = inherit
   waitOutput process = do
     let stmProc = getStdout process
     out <- atomically stmProc
