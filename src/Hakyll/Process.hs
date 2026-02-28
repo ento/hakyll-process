@@ -92,9 +92,7 @@ unsafeExecCompiler ::
 unsafeExecCompiler (ExecutableName exName) args stdin outputReader =
   do
     results <- unsafeCompiler $ procResults
-    -- just using this to get at the item
-    oldBody <- getResourceString
-    pure $ itemSetBody results oldBody
+    makeItem results
   where
   procResults = withProcessWait procConf waitOutput
   procConf = setStdin (stdinStream stdin) . setStdout byteStringOutput . proc exName $ args
